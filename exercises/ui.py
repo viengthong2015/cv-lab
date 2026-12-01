@@ -41,6 +41,9 @@ EXERCISES = {
              path="ex10_template_matching", patch="#383D96", fg="#FFFFFF"),
     11: dict(title="ການຈັບຄູ່ຈຸດພິເສດດ້ວຍ ORB ແລະ SIFT", short="ຈັບຄູ່ຈຸດພິເສດ", en="ORB and SIFT Feature Matching",
              en_short="ORB, SIFT", path="ex11_feature_matching", patch="#5E3C6C", fg="#FFFFFF"),
+    # patch "Light skin" ຂອງ ColorChecker (patch ສີຜິວ ທີ່ໃຊ້ calibrate ສີຜິວຄົນ)
+    12: dict(title="ການກວດຈັບໃບໜ້າ", short="ກວດຈັບໃບໜ້າ", en="Face Detection", en_short="Haar, LBP",
+             path="ex12_face_detection", patch="#C29682", fg="#1E1E1E"),
 }
 
 _CSS = """

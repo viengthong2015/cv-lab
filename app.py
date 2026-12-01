@@ -21,6 +21,7 @@ pages = [
     st.Page("exercises/ex10_template_matching.py", title="ບົດຝຶກຫັດ 10: Template Matching",
             icon=":material/center_focus_strong:"),
     st.Page("exercises/ex11_feature_matching.py", title="ບົດຝຶກຫັດ 11: ORB & SIFT Matching", icon=":material/hub:"),
+    st.Page("exercises/ex12_face_detection.py", title="ບົດຝຶກຫັດ 12: Face Detection", icon=":material/face:"),
 ]
 
 st.navigation(pages).run()
