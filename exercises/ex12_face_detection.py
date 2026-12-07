@@ -15,7 +15,8 @@ MessageBox.Show("There are " + count + " People")         ->  st.toast(...)
 
 ສ່ວນເພີ່ມ (ບໍ່ມີໃນ C#) ເພື່ອໃຫ້ກວດຈັບໄດ້ເກືອບທຸກກໍລະນີ:
   🔄 ທຸກມຸມ        : ໝຸນຮູບ 0–360° (cv2.warpAffine) -> ກວດຈັບທຸກມຸມ -> ແປງກອບກັບມາຮູບເດີມ (cv2.transform)
-                     -> ລວມກອບຊ້ຳດ້ວຍ cv2.dnn.NMSBoxesRotated
+                     -> ລວມກອບຊ້ຳ (NMS: cv2.rotatedRectangleIntersection, ຊ້ອນກັນ ≥ 50% ເກັບອັນຄະແນນສູງກວ່າ)
+                     -> DNN: ເກັບສະເພາະໃບໜ້າທີ່ພົບໃນ ≥ 2 ມຸມ (ກອບຜິດມັກພົບພຽງມຸມດຽວ)
   Detect Face DNN  : YuNet (cv2.FaceDetectorYN) — ໂຄງຂ່າຍປະສາດ CNN ຂະໜາດ ~230 KB
 
 ໝາຍເຫດ: pip opencv ມີແຕ່ file haarcascade_*.xml (ຢູ່ໃນ cv2.data.haarcascades). file ອື່ນເກັບໄວ້ໃນ repo:
@@ -49,6 +50,9 @@ LBP_XML = "lbpcascade_frontalface.xml"
 RED, GREEN, BLUE, YELLOW = (0, 0, 255), (0, 255, 0), (255, 0, 0), (0, 255, 255)  # ລຳດັບສີ BGR ຄື Bgr(...) ໃນ C#
 # 🔄 ທຸກມຸມ: Haar/LBP ທົນການອຽງໄດ້ພຽງ ~±10° -> ໝຸນເທື່ອລະ 15°; YuNet ທົນໄດ້ ~±30° -> ໝຸນເທື່ອລະ 30°
 ANGLE_STEP = {"haar": 15, "lbp": 15, "dnn": 30}
+# ໃບໜ້າແທ້ຖືກ YuNet ພົບຊ້ຳໃນຫຼາຍມຸມ (ທົດສອບ: 4–9 ມຸມ), ກອບຜິດ (ຫູ, ມື, ຫົວເຂົ່າ) ມັກພົບພຽງ 1 ມຸມ
+# -> DNN ຕ້ອງພົບ ≥ 2 ມຸມ. Haar/LBP ທົນການອຽງໜ້ອຍ ໃບໜ້າແທ້ບາງໜ້າພົບພຽງ 1 ມຸມ ຈຶ່ງບໍ່ໃຊ້ກົດນີ້
+MIN_ANGLES = {"haar": 1, "lbp": 1, "dnn": 2}
 SWEEP_MAX_SIDE = 960  # ຮູບທີ່ໝຸນ ຫຍໍ້ໃຫ້ດ້ານຍາວສຸດ ≤ 960 px ເພື່ອຄວາມໄວ (ມຸມ 0° ໃຊ້ຮູບຂະໜາດເຕັມ ຄື C#)
 
 
@@ -116,7 +120,7 @@ def load_yunet() -> cv2.FaceDetectorYN:
     return cv2.FaceDetectorYN.create(str(YUNET_PATH), "", (320, 320))
 
 
-def detect_face_dnn(image, score_threshold=0.6) -> list[dict]:
+def detect_face_dnn(image, score_threshold=0.8) -> list[dict]:
     detector = load_yunet()
     detector.setInputSize((image.shape[1], image.shape[0]))          # ຂະໜາດຮູບທີ່ຈະກວດຈັບ (w, h)
     detector.setScoreThreshold(score_threshold)                      # ຄວາມໝັ້ນໃຈຂັ້ນຕ່ຳ (0–1)
@@ -156,6 +160,8 @@ def find_faces(image: np.ndarray, method: str, params: dict, all_angles: bool) -
     found = detect(image, **params)                                  # ມຸມ 0°: ຮູບເດີມ ຂະໜາດເຕັມ (ຄື code C#)
     if not all_angles:
         return found
+    for face in found:
+        face["angle"] = 0
 
     k = min(1.0, SWEEP_MAX_SIDE / max(image.shape[:2]))              # ຫຍໍ້ຮູບກ່ອນໝຸນ ເພື່ອຄວາມໄວ
     small = cv2.resize(image, None, fx=k, fy=k, interpolation=cv2.INTER_AREA) if k < 1 else image
@@ -166,14 +172,36 @@ def find_faces(image: np.ndarray, method: str, params: dict, all_angles: bool) -
             face["eyes"] = [map_back(eye, back, k) for eye in face["eyes"]]
             if "points" in face:
                 face["points"] = map_back(face["points"], back, k)
+            face["angle"] = angle
             found.append(face)
-    if not found:
-        return []
+    # ໃບໜ້າດຽວກັນມັກຖືກພົບໃນຫຼາຍມຸມທີ່ໃກ້ກັນ -> ເກັບສະເພາະກອບທີ່ຄະແນນສູງສຸດ
+    return suppress_duplicates(found, min_angles=MIN_ANGLES[method])
 
-    # ໃບໜ້າດຽວກັນມັກຖືກພົບໃນຫຼາຍມຸມທີ່ໃກ້ກັນ -> ເກັບສະເພາະກອບທີ່ຄະແນນສູງສຸດ (Non-Maximum Suppression)
-    boxes = [cv2.minAreaRect(face["box"].astype(np.float32)) for face in found]
-    keep = cv2.dnn.NMSBoxesRotated(boxes, [face["score"] for face in found], 0.0, 0.3)
-    return [found[i] for i in np.array(keep, dtype=int).flatten()]
+
+def overlap(a, b) -> float:
+    """ພື້ນທີ່ຊ້ອນກັນ ÷ ພື້ນທີ່ຂອງກອບທີ່ນ້ອຍກວ່າ (1.0 = ກອບນ້ອຍຢູ່ໃນກອບໃຫຍ່ທັງໝົດ).
+    ບໍ່ໃຊ້ IoU ເພາະກອບນ້ອຍທີ່ຢູ່ໃນກອບໃຫຍ່ (ໃບໜ້າດຽວກັນ) ມີ IoU ຕ່ຳ ຈຶ່ງບໍ່ຖືກລວມ."""
+    _, points = cv2.rotatedRectangleIntersection(a, b)
+    if points is None:
+        return 0.0
+    inter = cv2.contourArea(cv2.convexHull(points))
+    return inter / max(min(a[1][0] * a[1][1], b[1][0] * b[1][1]), 1e-6)
+
+
+def suppress_duplicates(found: list[dict], max_overlap: float = 0.5, min_angles: int = 1) -> list[dict]:
+    """Non-Maximum Suppression: ຮຽງຕາມຄະແນນ, ເກັບກອບທີ່ບໍ່ຊ້ອນກັບກອບທີ່ເກັບແລ້ວເກີນ 50%.
+    ກອບທີ່ຖືກລວມເຂົ້າ ນັບເປັນ "ມຸມທີ່ຢືນຢັນ" -> ເກັບສະເພາະໃບໜ້າທີ່ພົບໃນ ≥ min_angles ມຸມ."""
+    rects = [cv2.minAreaRect(face["box"].astype(np.float32)) for face in found]
+    kept, angles = [], []                                            # angles[n] = ມຸມທີ່ພົບໃບໜ້າ kept[n]
+    for i in sorted(range(len(found)), key=lambda i: -found[i]["score"]):   # ຄະແນນສູງສຸດກ່ອນ
+        for n, j in enumerate(kept):
+            if overlap(rects[i], rects[j]) >= max_overlap:          # ໃບໜ້າດຽວກັນ -> ບໍ່ເກັບກອບຊ້ຳ
+                angles[n].add(found[i]["angle"])
+                break
+        else:
+            kept.append(i)
+            angles.append({found[i]["angle"]})
+    return [found[j] for j, seen in zip(kept, angles) if len(seen) >= min_angles]
 # <<< CODE
 
 
@@ -205,6 +233,7 @@ with m1.popover("File", width="stretch"):
 
 all_angles = m6.toggle("🔄 ທຸກມຸມ", value=True,
                        help="ໝຸນຮູບ 0–360° ແລ້ວກວດຈັບທຸກມຸມ ເພື່ອຫາໃບໜ້າທີ່ອຽງ, ນອນ ຫຼື ກັບຫົວ (ຊ້າລົງ). "
+                            "DNN ຕ້ອງພົບໃບໜ້າດຽວກັນໃນ ≥ 2 ມຸມ ຈຶ່ງນັບ (ກັນກອບຜິດ). "
                             "ປິດ = ກວດຈັບຄັ້ງດຽວໃນຮູບຕາມເດີມ ຄື code C#")
 
 with m5.popover("⚙️ ປັບຄ່າ parameter", width="stretch"):
@@ -235,8 +264,9 @@ with m5.popover("⚙️ ປັບຄ່າ parameter", width="stretch"):
     lbp_neighbors = l2.slider("minNeighbors", 1, 20, 7, key="ex12_lbp_nb")
     st.divider()
     st.markdown("**DNN — YuNet** (ກອບເຫຼືອງ = ໃບໜ້າ, ຈຸດຂຽວ = ຕາ ດັງ ມຸມປາກ)")
-    dnn_threshold = st.slider("scoreThreshold", 0.3, 0.95, 0.6, step=0.05,
-                              help="ຄວາມໝັ້ນໃຈຂັ້ນຕ່ຳ (0–1) ທີ່ຈະນັບເປັນໃບໜ້າ. ສູງຂຶ້ນ = ເຂັ້ມງວດຂຶ້ນ, ຜິດໜ້ອຍລົງ")
+    dnn_threshold = st.slider("scoreThreshold", 0.3, 0.95, 0.8, step=0.05,
+                              help="ຄວາມໝັ້ນໃຈຂັ້ນຕ່ຳ (0–1) ທີ່ຈະນັບເປັນໃບໜ້າ. ສູງຂຶ້ນ = ເຂັ້ມງວດຂຶ້ນ, ຜິດໜ້ອຍລົງ. "
+                                   "ທົດສອບ: ໃບໜ້າແທ້ໄດ້ 0.87–0.93, ກອບຜິດ (ຫົວເຂົ່າ, ມຸມຮູບ) ໄດ້ 0.5–0.76")
 
 PARAMS = {
     "haar": dict(face_xml=face_xml, scale=haar_scale, neighbors=haar_neighbors, find_eyes=find_eyes,
@@ -280,12 +310,14 @@ output = input_image.copy()
 thickness = max(3, round(max(output.shape[:2]) / 640))  # C# ໃຊ້ 3; ຮູບໃຫຍ່ -> ກອບໜາຂຶ້ນ ເພື່ອໃຫ້ເຫັນເມື່ອຫຍໍ້ສະແດງ
 notes, missed = [], []
 try:
-    for name in ss.ex12_done:
+    for order, name in enumerate(ss.ex12_done):
         faces = find_faces(input_image, name, PARAMS[name], all_angles)
         label, color = STYLE[name]
         n_eyes = sum(len(face["eyes"]) for face in faces)
+        # ກອບຂອງຄຳສັ່ງທີ່ກົດກ່ອນ ແຕ້ມໜາກວ່າ -> ເມື່ອ Haar / LBP / DNN ໄດ້ກອບທັບກັນ ຍັງເຫັນທຸກສີ
+        box_thickness = thickness + 2 * (len(ss.ex12_done) - 1 - order)
         for face in faces:
-            draw_quad(output, face["box"], color, thickness)
+            draw_quad(output, face["box"], color, box_thickness)
             for eye in face["eyes"]:
                 draw_quad(output, eye, GREEN, thickness)
             for x, y in face.get("points", []):
