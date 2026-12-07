@@ -73,7 +73,10 @@ def to_gray(image: np.ndarray, equalize: bool) -> np.ndarray:
 
 # >>> CODE: new CascadeClassifier(path): ໂຫຼດ file .xml ຂອງ Cascade (ໂຫຼດຄັ້ງດຽວ ແລ້ວໃຊ້ຕໍ່)
 @st.cache_resource
-def load_cascade(name: str) -> cv2.CascadeClassifier:
+def load_cascade(name: str) -> "cv2.CascadeClassifier":
+    if not hasattr(cv2, "CascadeClassifier"):  # OpenCV 5 ຍ້າຍ CascadeClassifier ອອກ (ເບິ່ງ requirements.txt)
+        raise FileNotFoundError(f"OpenCV {cv2.__version__} ບໍ່ມີ CascadeClassifier (ຖືກເອົາອອກໃນ OpenCV 5) — "
+                                "ຕິດຕັ້ງ opencv-python-headless<5. Detect Face DNN ຍັງໃຊ້ໄດ້.")
     path = (LBP_DIR if name.startswith("lbp") else HAAR_DIR) / name
     classifier = cv2.CascadeClassifier(str(path))
     if classifier.empty():

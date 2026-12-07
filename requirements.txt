@@ -1,5 +1,6 @@
 streamlit>=1.50
-opencv-python-headless
+# OpenCV 5 ເອົາ cv2.CascadeClassifier ແລະ file haarcascade_*.xml ອອກແລ້ວ (ບົດຝຶກຫັດ 12 ໃຊ້) -> ໃຊ້ OpenCV 4
+opencv-python-headless>=4.10,<5
 numpy
 plotly
 pandas
